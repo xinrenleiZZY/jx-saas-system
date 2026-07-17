@@ -1,0 +1,68 @@
+﻿# JX管理系统（框架版）- Docker 编排
+# 端口规划：8499-8599 范围（避开源项目 7500-7502）
+# - 8500: Web 前端 (Next.js 15)
+# - 8501: API 后端 (FastAPI)
+# - 8502: PostgreSQL (数据库)
+
+services:
+  jx2-db:
+    image: postgres:16-alpine
+    container_name: jx2-db
+    restart: unless-stopped
+    ports:
+      - "8502:5432"
+    environment:
+      - POSTGRES_USER=jx
+      - POSTGRES_PASSWORD=${DB_PASSWORD:-jx2026}
+      - POSTGRES_DB=jx_manage
+      - TZ=Asia/Shanghai
+    volumes:
+      - pgdata2:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U jx -d jx_manage"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  jx2-api:
+    build:
+      context: ./jx-api
+      dockerfile: Dockerfile
+    container_name: jx2-api
+    restart: unless-stopped
+    ports:
+      - "8501:8000"
+    environment:
+      - TZ=Asia/Shanghai
+      - JX_DATA_DIR=/app/data
+      - JX_PROJECT_DIR=/app/project
+      - DATABASE_URL=postgresql://jx:jx2026@jx2-db:5432/jx_manage
+    volumes:
+      - ./JX-应用框架:/app/data
+    depends_on:
+      jx2-db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  jx2-web:
+    build:
+      context: ./jx-web
+      dockerfile: Dockerfile
+    container_name: jx2-web
+    restart: unless-stopped
+    ports:
+      - "8500:3000"
+    environment:
+      - TZ=Asia/Shanghai
+      - API_BASE_URL=http://jx2-api:8000
+      - NEXT_TELEMETRY_DISABLED=1
+    depends_on:
+      jx2-api:
+        condition: service_healthy
+
+volumes:
+  pgdata2:
